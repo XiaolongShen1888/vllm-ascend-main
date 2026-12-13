@@ -17,6 +17,7 @@ from vllm_ascend.distributed.kv_transfer.kv_pool.ascend_store.layerwise.layerwis
 
 def _is_gdn_state(spec: KVCacheSpec) -> bool:
     # GDN owns conv and recurrent state. PLE owns one dense conv component.
+    # RecoverSSM replay records are request-local and must not be layer-reused.
     return isinstance(spec, MambaSpec) and len(spec.shapes) == 2
 
 
