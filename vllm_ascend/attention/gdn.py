@@ -916,6 +916,9 @@ class AscendGatedDeltaNetAttention(GatedDeltaNetAttention):
             }
         has_non_spec_tokens = attn_metadata.num_prefills > 0 or attn_metadata.num_decodes > 0
         is_mixed_batch = has_spec_decode and has_non_spec_tokens
+        direct_recoverssm_output = (
+            core_attn_out[:num_actual_tokens].unsqueeze(0) if use_recoverssm and not is_mixed_batch else None
+        )
 
         a_spec = b_spec = None
         g_spec = beta_spec = None
@@ -969,6 +972,7 @@ class AscendGatedDeltaNetAttention(GatedDeltaNetAttention):
                     query_start_loc=spec_causal_conv1d_meta.query_start_loc,
                     state_indices=spec_state_indices_tensor[:, 0],
                     spec_query_len=self.num_spec + 1,
+                    out=direct_recoverssm_output,
                 )
             else:
                 assert g_spec is not None
@@ -1251,7 +1255,8 @@ class AscendGatedDeltaNetAttention(GatedDeltaNetAttention):
             merged_out.index_copy_(1, non_spec_token_indx, core_attn_out_non_spec)
             core_attn_out[:num_actual_tokens] = merged_out.squeeze(0)
         elif has_spec_decode:
-            core_attn_out[:num_actual_tokens] = core_attn_out_spec.squeeze(0)
+            if core_attn_out_spec is not direct_recoverssm_output:
+                core_attn_out[:num_actual_tokens] = core_attn_out_spec.squeeze(0)
         else:
             core_attn_out[:num_actual_tokens] = core_attn_out_non_spec.squeeze(0)
         maybe_save_kv_layer_to_connector(self.prefix, [])

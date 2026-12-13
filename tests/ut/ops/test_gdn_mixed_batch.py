@@ -514,6 +514,11 @@ def test_decode_forward_does_not_reconcat_qkv(speculative, adaptive, recover):
         assert state_indices.shape == (2,) and spec_query_len == layer.num_spec + 1
         torch.testing.assert_close(q, packed[:, :2].reshape(1, 4, 1, 2))
         torch.testing.assert_close(k, packed[:, 2:4].reshape(1, 4, 1, 2))
+        assert "out" in kwargs
+        if kwargs["out"] is not None:
+            assert kwargs["out"].shape == v.shape
+            kwargs["out"].copy_(v)
+            return kwargs["out"]
         return v.clone()
 
     # Reject the inherited concat helper for all real decode inputs.
