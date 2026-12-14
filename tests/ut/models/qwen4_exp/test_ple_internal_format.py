@@ -14,7 +14,7 @@
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 import torch
@@ -387,3 +387,27 @@ def test_legacy_prefill_patch_skips_removed_upstream_method() -> None:
         "_ascend_original_short_conv_dilated_prefill_batched",
     )
     assert not hasattr(FusedPLELayer, "_short_conv_dilated_prefill_batched")
+
+
+def test_ple_builder_skips_replayssm_without_leaking_global_flag() -> None:
+    cache_config = SimpleNamespace(use_replayssm=True)
+    vllm_config = SimpleNamespace(
+        cache_config=cache_config,
+        parallel_config=SimpleNamespace(prefill_context_parallel_size=1),
+        scheduler_config=SimpleNamespace(max_num_batched_tokens=1),
+        compilation_config=SimpleNamespace(max_cudagraph_capture_size=1),
+    )
+    observed = []
+
+    with patch.object(ple.PleShortConvAttentionMetadataBuilder, "__init__") as init:
+
+        def observe_init(kv_cache_spec, layer_names, vllm_config, device):
+            observed.append(vllm_config.cache_config.use_replayssm)
+
+        init.side_effect = observe_init
+        builder = ple.AscendPCPPLEMetadataBuilder.__new__(ple.AscendPCPPLEMetadataBuilder)
+        builder.decode_cudagraph_max_bs = 1
+        builder.__init__(Mock(), ["model.ple"], vllm_config, torch.device("cpu"))
+
+    assert observed == [False]
+    assert cache_config.use_replayssm is True

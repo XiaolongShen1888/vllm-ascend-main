@@ -933,6 +933,21 @@ def test_replayssm_state_binds_three_gdn_views() -> None:
     assert views[2].shape == (1, 128, 5, 257)
 
 
+def test_replayssm_gdn_state_satisfies_qsa_layout_guard() -> None:
+    groups = _groups()
+    gdn_group = groups[3]
+    replay_gdn = replace(
+        gdn_group.kv_cache_spec,
+        shapes=(*gdn_group.kv_cache_spec.shapes, (128, 5, 257)),
+        dtypes=(*gdn_group.kv_cache_spec.dtypes, torch.float32),
+    )
+    groups[3] = KVCacheGroupSpec(gdn_group.layer_names, replay_gdn)
+
+    layout = build_qwen4_kv_cache_layout(groups, num_blocks=1)
+
+    assert layout is not None
+
+
 def test_layout_allows_pp_stage_without_ple_owner() -> None:
     groups = [
         group
