@@ -366,6 +366,19 @@ def _rearrange_decode_qkv(
     )
 
 
+def _merge_mixed_core_attn_output(
+    core_attn_out: torch.Tensor,
+    num_actual_tokens: int,
+    spec_token_indx: torch.Tensor,
+    non_spec_token_indx: torch.Tensor,
+    spec_output: torch.Tensor,
+    non_spec_output: torch.Tensor,
+) -> None:
+    output = core_attn_out[:num_actual_tokens]
+    output.index_copy_(0, spec_token_indx, spec_output.squeeze(0))
+    output.index_copy_(0, non_spec_token_indx, non_spec_output.squeeze(0))
+
+
 class AscendGatedDeltaNetAttention(GatedDeltaNetAttention):
     @torch.no_grad()
     def _pack_conv_weights(self) -> None:
@@ -1246,14 +1259,14 @@ class AscendGatedDeltaNetAttention(GatedDeltaNetAttention):
 
         # 3. Merge core attention output
         if has_spec_decode and core_attn_out_non_spec is not None:
-            merged_out = torch.empty(
-                (1, num_actual_tokens, *core_attn_out_spec.shape[2:]),
-                dtype=core_attn_out_non_spec.dtype,
-                device=core_attn_out_non_spec.device,
+            _merge_mixed_core_attn_output(
+                core_attn_out,
+                num_actual_tokens,
+                spec_token_indx,
+                non_spec_token_indx,
+                core_attn_out_spec,
+                core_attn_out_non_spec,
             )
-            merged_out.index_copy_(1, spec_token_indx, core_attn_out_spec)
-            merged_out.index_copy_(1, non_spec_token_indx, core_attn_out_non_spec)
-            core_attn_out[:num_actual_tokens] = merged_out.squeeze(0)
         elif has_spec_decode:
             if core_attn_out_spec is not direct_recoverssm_output:
                 core_attn_out[:num_actual_tokens] = core_attn_out_spec.squeeze(0)
