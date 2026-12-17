@@ -43,8 +43,6 @@ def commit_state(state, replay, indices, count, spec_query_len):
         state_address_table(state, replay),
         indices,
         counts,
-        counts,
-        no_boundary,
         indices,
         no_boundary,
         no_boundary,
@@ -150,8 +148,6 @@ def test_commit_wrapper_writes_boundary_and_final_states(npu, accepted, final_pa
     source = torch.tensor([1], dtype=torch.int32, device=npu)
     boundary_page = torch.full_like(source, 2)
     boundary_length = torch.full_like(source, 2)
-    state_commit_lens = torch.zeros_like(source)
-    boundary_commit_lens = torch.full_like(source, accepted)
     expected = state.clone()
     expected[2].fill_(8.0 * 0.5**2)
     expected[final_page].fill_(8.0 * 0.5**accepted)
@@ -162,8 +158,6 @@ def test_commit_wrapper_writes_boundary_and_final_states(npu, accepted, final_pa
         state_address_table(state, replay),
         source,
         torch.full_like(source, accepted),
-        state_commit_lens,
-        boundary_commit_lens,
         torch.full_like(source, final_page),
         boundary_page,
         boundary_length,
@@ -206,8 +200,6 @@ def test_commit_configured_window_dispatch(
             table,
             indices,
             counts,
-            counts,
-            no_boundary,
             indices,
             no_boundary,
             no_boundary,
