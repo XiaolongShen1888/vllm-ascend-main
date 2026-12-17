@@ -350,6 +350,8 @@ class GDNRecoverSSMCommitContext:
             self._state_commit_cache_address_stride_table,
             state_indices,
             plan.commit_lens,
+            plan.state_commit_lens,
+            plan.boundary_commit_lens,
             plan.final_state_indices,
             plan.boundary_state_indices,
             plan.boundary_recovery_lens,

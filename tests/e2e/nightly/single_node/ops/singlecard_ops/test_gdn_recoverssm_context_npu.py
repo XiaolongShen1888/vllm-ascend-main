@@ -68,9 +68,11 @@ def test_context_reuses_plan_and_respects_commit_conv(mocked_commit, commit_conv
     kernel_args = launches.gdn_recoverssm_commit.call_args
     assert kernel_args.args[3] is indices
     assert kernel_args.args[4] is plan.commit_lens
-    assert kernel_args.args[5] is plan.final_state_indices
-    assert kernel_args.args[6] is plan.boundary_state_indices
-    assert kernel_args.args[7] is plan.boundary_recovery_lens
+    assert kernel_args.args[5] is plan.state_commit_lens
+    assert kernel_args.args[6] is plan.boundary_commit_lens
+    assert kernel_args.args[7] is plan.final_state_indices
+    assert kernel_args.args[8] is plan.boundary_state_indices
+    assert kernel_args.args[9] is plan.boundary_recovery_lens
     assert kernel_args.kwargs == {"spec_query_len": 3, "align_mode": False}
 
 
@@ -83,6 +85,25 @@ def test_context_does_not_launch_for_empty_batch_or_invalid_align(mocked_commit)
     with pytest.raises(ValueError, match="align metadata is incomplete"):
         context.commit(indices, indices, torch.tensor([0, 1]), block_table=indices.reshape(1, 1))
     assert launches.mock_calls == []
+
+
+def test_context_splits_aligned_commit_paths(mocked_commit):
+    context, launches = mocked_commit
+    indices = torch.tensor([1], dtype=torch.int32)
+    offsets = torch.tensor([0, 3], dtype=torch.int32)
+    counts = torch.tensor([2], dtype=torch.int32)
+    block_table = torch.tensor([[1, 2]], dtype=torch.int32)
+    computed = torch.tensor([6], dtype=torch.int32)
+    plan = context.commit_plan
+
+    context.commit(counts, indices, offsets, block_table=block_table, num_computed_tokens=computed, mamba_block_size=4)
+
+    calls = launches.gdn_recoverssm_commit.call_args_list
+    assert len(calls) == 2
+    assert calls[0].args[4] is plan.state_commit_lens
+    assert calls[0].kwargs["align_mode"] is False
+    assert calls[1].args[4] is plan.boundary_commit_lens
+    assert calls[1].kwargs["align_mode"] is True
 
 
 def logical_conv(layer, channel_first):

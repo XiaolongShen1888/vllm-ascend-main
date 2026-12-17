@@ -396,6 +396,8 @@ def gdn_recoverssm_commit(
     state_commit_cache_address_stride_table: torch.Tensor,
     state_indices: torch.Tensor,
     commit_lens: torch.Tensor,
+    state_commit_lens: torch.Tensor,
+    boundary_commit_lens: torch.Tensor,
     final_state_indices: torch.Tensor,
     boundary_state_indices: torch.Tensor,
     boundary_recovery_lens: torch.Tensor,
@@ -411,35 +413,10 @@ def gdn_recoverssm_commit(
     matrix_element_size = replay.element_size()
     is_a5 = is_950()
     grouped = is_a5 and dk == dv == 128 and hv >= 2 and hv % RECOVERSSM_COMMIT_HEAD_TILE == 0
-    value_tile = RECOVERSSM_VALUE_TILE
-    if grouped:
-        head_groups = hv // RECOVERSSM_COMMIT_HEAD_TILE
-        commit_kernel = _commit_gdn_state_grouped_kernel
-        options = {}
-    else:
-        # Match KDA's larger A5 ordinary-commit tile when the launch does
-        # not also carry boundary accumulators.
-        if is_a5 and not align_mode:
-            value_tile *= 2
-        head_groups = hv
-        commit_kernel = _commit_gdn_state_kernel
-        options = {"UNROLL_COMMIT": is_a5}
-
-    # KDA launches ordinary and boundary commits separately. GDN keeps one
-    # launch, so every aligned program is compiled with the final/boundary
-    # accumulators and must use the boundary UB budget. The grouped kernel
-    # holds two heads' matrices in each program.
-    ub_matrices = RECOVERSSM_BOUNDARY_COMMIT_UB_MATRICES if align_mode else RECOVERSSM_COMMIT_UB_MATRICES
-    bytes_per_row = ub_matrices * block_k * matrix_element_size
-    if grouped:
-        bytes_per_row *= RECOVERSSM_COMMIT_HEAD_TILE
-    max_rows = max(1, get_ub_size_bytes() // bytes_per_row - RECOVERSSM_COMMIT_UB_HEADROOM_ROWS)
-    value_tile = min(value_tile, 1 << (max_rows.bit_length() - 1))
-    block_v = min(triton.next_power_of_2(dv), value_tile)
-    # Explicit flat indexing keeps request rows outermost on both 3.2/3.6
-    # backends, balancing mixed boundary requests without a new static flag.
-    grid = (triton.cdiv(dv, block_v) * num_layers * head_groups * batch,)
-    commit_kernel[grid](
+    head_groups = hv // RECOVERSSM_COMMIT_HEAD_TILE if grouped else hv
+    commit_kernel = _commit_gdn_state_grouped_kernel if grouped else _commit_gdn_state_kernel
+    options = {} if grouped else {"UNROLL_COMMIT": is_a5}
+    kernel_args = dict(
         state_ref_ptr=state,
         state_base_addrs_ptr=state_commit_cache_address_stride_table[0, 0],
         state_block_strides_ptr=state_commit_cache_address_stride_table[0, 1],
@@ -447,7 +424,6 @@ def gdn_recoverssm_commit(
         replay_base_addrs_ptr=state_commit_cache_address_stride_table[1, 0],
         replay_block_strides_ptr=state_commit_cache_address_stride_table[1, 1],
         state_indices_ptr=state_indices,
-        commit_lens_ptr=commit_lens,
         final_state_indices_ptr=final_state_indices,
         boundary_state_indices_ptr=boundary_state_indices,
         boundary_recovery_lens_ptr=boundary_recovery_lens,
@@ -463,11 +439,37 @@ def gdn_recoverssm_commit(
         K=dk,
         V=dv,
         BK=block_k,
-        BV=block_v,
         NUM_HEADS=hv,
-        ALIGN_MODE=align_mode,
         SPEC_QUERY_LEN=spec_query_len,
         num_warps=4,
         enable_fp_fusion=False,
         **options,
     )
+
+    def launch(selected_commit_lens: torch.Tensor, align_path: bool) -> None:
+        # Most aligned decode steps do not cross a cache-block boundary.
+        # Recover them without boundary matrices; only crossing requests use
+        # the full path. Both kernels select requests on-device.
+        value_tile = RECOVERSSM_VALUE_TILE
+        if not grouped and is_a5 and not align_path:
+            value_tile *= 2
+        ub_matrices = RECOVERSSM_BOUNDARY_COMMIT_UB_MATRICES if align_path else RECOVERSSM_COMMIT_UB_MATRICES
+        bytes_per_row = ub_matrices * block_k * matrix_element_size
+        if grouped:
+            bytes_per_row *= RECOVERSSM_COMMIT_HEAD_TILE
+        max_rows = max(1, get_ub_size_bytes() // bytes_per_row - RECOVERSSM_COMMIT_UB_HEADROOM_ROWS)
+        value_tile = min(value_tile, 1 << (max_rows.bit_length() - 1))
+        block_v = min(triton.next_power_of_2(dv), value_tile)
+        # Explicit flat indexing keeps request rows outermost on both 3.2/3.6
+        # backends, balancing mixed boundary requests without a new static flag.
+        grid = (triton.cdiv(dv, block_v) * num_layers * head_groups * batch,)
+        commit_kernel[grid](
+            **kernel_args,
+            commit_lens_ptr=selected_commit_lens,
+            BV=block_v,
+            ALIGN_MODE=align_path,
+        )
+
+    launch(state_commit_lens if align_mode else commit_lens, align_mode=False)
+    if align_mode:
+        launch(boundary_commit_lens, align_mode=True)
