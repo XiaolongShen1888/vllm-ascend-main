@@ -205,6 +205,21 @@ def test_target_selector_enables_qwen_gdn_architectures(model_type):
     assert not helpers["_uses_gdn_recoverssm"](config)
 
 
+def test_mtp_draft_selector_enables_qwen_gdn_recoverssm():
+    config = make_config()
+    config.model_config.hf_text_config.model_type = "qwen4_exp_mtp"
+    config.model_config.hf_config = NS(architectures=["Qwen4ExpMTP"])
+
+    assert helpers["is_gdn_model"](config)
+    assert helpers["_uses_gdn_recoverssm"](config)
+
+
+def test_qwen4_exp_mtp_declares_replayssm_support():
+    from vllm_ascend.models.qwen4_exp.mtp import AscendQwen4ExpMTP
+
+    assert AscendQwen4ExpMTP.supports_replayssm is True
+
+
 @pytest.mark.parametrize("model_type", ["glm5_next_text", "kimi_k3", "qwen3"])
 def test_target_selector_does_not_enable_models_without_gdn_fields(model_type):
     config = make_config()
