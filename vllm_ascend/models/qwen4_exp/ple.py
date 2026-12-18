@@ -326,7 +326,22 @@ def _wrap_ple_short_conv(original: Callable[..., Any]) -> Callable[..., Any]:
 
 
 class AscendPCPPLEMetadataBuilder(PCPRecurrentMetadataBuilderMixin, PleShortConvAttentionMetadataBuilder):
-    pass
+    def __init__(
+        self,
+        kv_cache_spec,
+        layer_names,
+        vllm_config,
+        device,
+    ) -> None:
+        # Qwen4 PLE has a single conv-state page. RecoverSSM replay records
+        # belong only to the GDN groups, so the BaseMamba 5-state scratch is
+        # not applicable here even when --use-replayssm is enabled globally.
+        use_replayssm = vllm_config.cache_config.use_replayssm
+        vllm_config.cache_config.use_replayssm = False
+        try:
+            super().__init__(kv_cache_spec, layer_names, vllm_config, device)
+        finally:
+            vllm_config.cache_config.use_replayssm = use_replayssm
 
 
 class AscendPCPPLEBackend(PleShortConvAttentionBackend):

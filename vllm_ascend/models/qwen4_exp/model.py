@@ -15,6 +15,7 @@
 """Ascend wrappers for the upstream Qwen4Exp model implementation."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from itertools import islice
 from typing import TYPE_CHECKING
 
@@ -27,6 +28,7 @@ from vllm.model_executor.models.qwen3_vl import Qwen3VLDummyInputsBuilder
 from vllm.models.qwen4_exp.amd import hyperconnection as upstream_hc
 from vllm.multimodal import MULTIMODAL_REGISTRY
 from vllm.sequence import IntermediateTensors
+from vllm.v1.kv_cache_interface import MambaSpec
 
 from vllm_ascend.models.common.ops.sequence_parallel import (
     sp_all_gather,
@@ -37,6 +39,10 @@ from vllm_ascend.models.qwen3_5_vl import (
     AscendQwen3_5VLProcessor,
     _AscendProcessorMixin,
     _AscendVLPreprocessMixin,
+)
+from vllm_ascend.models.qwen_gdn_recoverssm import (
+    gdn_mamba_state_dtype_from_config,
+    gdn_mamba_state_shape_from_config,
 )
 from vllm_ascend.ops.triton.qwen4_exp.hc import (
     grouped_gemma_rmsnorm,
@@ -354,8 +360,23 @@ class AscendQwen4ExpForCausalLM(ExternalPLEWeightsMixin, upstream_model.Qwen4Exp
     @classmethod
     def get_mamba_specs_from_config(cls, vllm_config: VllmConfig):
         # vLLM uses these specs to align attention pages. PLE has a private
-        # dense bank; only GDN's complete conv+SSM state shares QSA pages.
-        return tuple(spec for spec in super().get_mamba_specs_from_config(vllm_config) if len(spec.shapes) == 2)
+        # dense bank; only GDN's complete state shares QSA pages.
+        gdn_shapes = gdn_mamba_state_shape_from_config(vllm_config)
+        gdn_dtypes = gdn_mamba_state_dtype_from_config(vllm_config)
+        return tuple(
+            replace(spec, shapes=gdn_shapes, dtypes=gdn_dtypes)
+            if isinstance(spec, MambaSpec) and len(spec.shapes) == 2
+            else spec
+            for spec in super().get_mamba_specs_from_config(vllm_config)
+        )
+
+    @classmethod
+    def get_mamba_state_shape_from_config(cls, vllm_config: VllmConfig):
+        return gdn_mamba_state_shape_from_config(vllm_config)
+
+    @classmethod
+    def get_mamba_state_dtype_from_config(cls, vllm_config: VllmConfig):
+        return gdn_mamba_state_dtype_from_config(vllm_config)
 
     @staticmethod
     def get_model_state_cls():
@@ -393,12 +414,16 @@ class AscendQwen4ExpForConditionalGeneration(
         prepare_model_textgr_weights(self)
 
     @classmethod
-    def get_mamba_state_shape_from_config(cls, vllm_config: VllmConfig):
-        return AscendQwen4ExpForCausalLM.get_mamba_state_shape_from_config(vllm_config)
-
-    @classmethod
     def get_mamba_specs_from_config(cls, vllm_config: VllmConfig):
         return AscendQwen4ExpForCausalLM.get_mamba_specs_from_config(vllm_config)
+
+    @classmethod
+    def get_mamba_state_shape_from_config(cls, vllm_config: VllmConfig):
+        return gdn_mamba_state_shape_from_config(vllm_config)
+
+    @classmethod
+    def get_mamba_state_dtype_from_config(cls, vllm_config: VllmConfig):
+        return gdn_mamba_state_dtype_from_config(vllm_config)
 
     @staticmethod
     def get_model_state_cls():

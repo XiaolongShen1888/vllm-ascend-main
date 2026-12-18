@@ -889,6 +889,65 @@ def test_layout_sizes_slots_for_pp_aggregated_state_owners() -> None:
     assert [owner.slot for owner in layout.owners if owner.role == GDN] == [0, 1, 2, 3]
 
 
+def test_replayssm_state_is_charged_by_qwen4_cache_layout() -> None:
+    groups = _groups()
+    gdn_group = groups[3]
+    replay_gdn = replace(
+        gdn_group.kv_cache_spec,
+        shapes=(*gdn_group.kv_cache_spec.shapes, (128, 5, 257)),
+        dtypes=(*gdn_group.kv_cache_spec.dtypes, torch.float32),
+    )
+    groups[3] = KVCacheGroupSpec(gdn_group.layer_names, replay_gdn)
+
+    baseline = get_qwen4_exp_pool_bytes_per_block(_groups())
+    replay = get_qwen4_exp_pool_bytes_per_block(groups)
+    assert baseline is not None
+    assert replay > baseline
+
+
+def test_replayssm_state_binds_three_gdn_views() -> None:
+    groups = _groups()
+    gdn_group = groups[3]
+    replay_gdn = replace(
+        gdn_group.kv_cache_spec,
+        shapes=(*gdn_group.kv_cache_spec.shapes, (128, 5, 257)),
+        dtypes=(*gdn_group.kv_cache_spec.dtypes, torch.float32),
+    )
+    groups[3] = KVCacheGroupSpec(gdn_group.layer_names, replay_gdn)
+
+    layout = build_qwen4_kv_cache_layout(groups, num_blocks=1)
+    assert layout is not None
+    backing = torch.empty(layout.slot_backing_size, dtype=torch.uint8)
+    views = layout.bind_owner_views(
+        gdn_group.layer_names[0],
+        backing,
+        kernel_block_size=128,
+        selected_kernel_block_size=128,
+        layerwise_reuse=False,
+    )
+    assert views is not None
+    assert len(views) == 3
+    assert views[0].dtype == torch.bfloat16
+    assert views[1].dtype == torch.bfloat16
+    assert views[2].dtype == torch.float32
+    assert views[2].shape == (1, 128, 5, 257)
+
+
+def test_replayssm_gdn_state_satisfies_qsa_layout_guard() -> None:
+    groups = _groups()
+    gdn_group = groups[3]
+    replay_gdn = replace(
+        gdn_group.kv_cache_spec,
+        shapes=(*gdn_group.kv_cache_spec.shapes, (128, 5, 257)),
+        dtypes=(*gdn_group.kv_cache_spec.dtypes, torch.float32),
+    )
+    groups[3] = KVCacheGroupSpec(gdn_group.layer_names, replay_gdn)
+
+    layout = build_qwen4_kv_cache_layout(groups, num_blocks=1)
+
+    assert layout is not None
+
+
 def test_layout_allows_pp_stage_without_ple_owner() -> None:
     groups = [
         group

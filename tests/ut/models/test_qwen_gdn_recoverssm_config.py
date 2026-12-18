@@ -19,6 +19,10 @@ def make_config():
             dtype=torch.bfloat16,
             hf_text_config=NS(
                 model_type="qwen3_5_moe_text",
+                hidden_size=1024,
+                hc_count=4,
+                ngram_size=4,
+                ple_conv_kernel_size=4,
                 linear_num_key_heads=16,
                 linear_num_value_heads=32,
                 linear_key_head_dim=128,
@@ -74,6 +78,21 @@ def test_target_geometry_and_recoverssm_record_layout_agree(tp):
     assert helpers["gdn_mamba_state_dtype_from_config"](config) == expected_dtypes
     config.cache_config.use_replayssm = False
     assert not helpers["_uses_gdn_recoverssm"](config)
+
+
+def test_qwen4_mamba_specs_keep_replay_record_state():
+    from vllm_ascend.models.qwen4_exp import AscendQwen4ExpForConditionalGeneration
+
+    config = make_config()
+    config.model_config.hf_config = NS(architectures=["Qwen4MoeForConditionalGeneration"])
+    config.model_config.hf_text_config.model_type = "qwen4_exp"
+
+    specs = AscendQwen4ExpForConditionalGeneration.get_mamba_specs_from_config(config)
+
+    assert len(specs) == 2
+    assert len(specs[0].shapes) == len(specs[0].dtypes) == 3
+    assert specs[0].shapes[2] == (32, 5, 257)
+    assert specs[0].dtypes[2] == torch.float32
 
 
 @pytest.mark.parametrize(
@@ -186,6 +205,21 @@ def test_target_selector_enables_qwen_gdn_architectures(model_type):
     assert not helpers["_uses_gdn_recoverssm"](config)
 
 
+def test_mtp_draft_selector_enables_qwen_gdn_recoverssm():
+    config = make_config()
+    config.model_config.hf_text_config.model_type = "qwen4_exp_mtp"
+    config.model_config.hf_config = NS(architectures=["Qwen4ExpMTP"])
+
+    assert helpers["is_gdn_model"](config)
+    assert helpers["_uses_gdn_recoverssm"](config)
+
+
+def test_qwen4_exp_mtp_declares_replayssm_support():
+    from vllm_ascend.models.qwen4_exp.mtp import AscendQwen4ExpMTP
+
+    assert AscendQwen4ExpMTP.supports_replayssm is True
+
+
 @pytest.mark.parametrize("model_type", ["glm5_next_text", "kimi_k3", "qwen3"])
 def test_target_selector_does_not_enable_models_without_gdn_fields(model_type):
     config = make_config()
@@ -279,6 +313,7 @@ def test_registered_model_and_layer_descriptors_agree(tp, num_spec, enabled, ssm
         AscendQwen3_5ForConditionalGeneration,
         AscendQwen3_5MoeForConditionalGeneration,
     )
+    from vllm_ascend.models.qwen4_exp import AscendQwen4ExpForConditionalGeneration
 
     config = make_config()
     config.parallel_config.tensor_parallel_size = tp
@@ -314,6 +349,7 @@ def test_registered_model_and_layer_descriptors_agree(tp, num_spec, enabled, ssm
         (Qwen3NextForCausalLM, "Qwen3NextForCausalLM", "qwen3_next"),
         (AscendQwen3_5ForConditionalGeneration, "Qwen3_5ForConditionalGeneration", "qwen3_5_text"),
         (AscendQwen3_5MoeForConditionalGeneration, "Qwen3_5MoeForConditionalGeneration", "qwen3_5_moe_text"),
+        (AscendQwen4ExpForConditionalGeneration, "Qwen4MoeForConditionalGeneration", "qwen4_exp"),
     ):
         config.model_config.hf_config = NS(architectures=[architecture])
         config.model_config.hf_text_config.model_type = model_type

@@ -79,6 +79,21 @@ def test_upstream_qsa_builder_remains_supported(runner):
     assert policy.can_skip_qwen_cpu_length_sync(runner) is True
 
 
+def test_gdn_recoverssm_backend_uses_device_lengths(runner):
+    from vllm_ascend.attention.gdn_recoverssm_metadata import (
+        AscendGDNRecoverSSMAttentionBackend,
+        AscendGDNRecoverSSMMetadataBuilder,
+    )
+
+    qsa_group = runner.attn_groups[0][0]
+    gdn_group = NS(
+        backend=AscendGDNRecoverSSMAttentionBackend,
+        get_metadata_builder=lambda _: object.__new__(AscendGDNRecoverSSMMetadataBuilder),
+    )
+    runner.attn_groups = [[qsa_group, gdn_group]]
+    assert policy.can_skip_qwen_cpu_length_sync(runner) is True
+
+
 @pytest.mark.parametrize("multimodal", [False, True])
 def test_text_and_ordinary_multimodal_use_device_lengths(runner, multimodal):
     if multimodal:

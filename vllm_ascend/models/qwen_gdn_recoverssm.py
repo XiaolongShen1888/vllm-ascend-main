@@ -19,6 +19,11 @@ if TYPE_CHECKING:
 
 _GDN_MODEL_TYPES = frozenset(
     {
+        "qwen4_exp",
+        "qwen4_exp_text",
+        "qwen4_exp_mtp",
+        "qwen4_moe",
+        "qwen4_moe_text",
         "qwen3_5_moe_text",
         "qwen3_5_text",
         "qwen3_next",
@@ -28,6 +33,10 @@ _GDN_MODEL_TYPES = frozenset(
 
 _GDN_ARCHITECTURES = frozenset(
     {
+        "Qwen4ExpForCausalLM",
+        "Qwen4ExpForConditionalGeneration",
+        "Qwen4ExpMTP",
+        "Qwen4MoeForConditionalGeneration",
         "Qwen3_5ForCausalLM",
         "Qwen3_5MoeForCausalLM",
         "Qwen3NextForCausalLM",
