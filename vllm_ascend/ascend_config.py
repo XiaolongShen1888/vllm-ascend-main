@@ -2340,6 +2340,11 @@ def init_ascend_config(vllm_config: VllmConfig) -> AscendConfig:
         "recompute_scheduler_enable",
         "short_request_first_config",
         "batch_job_sched_config",
+        # ReplaySSM operator options read by
+        # qwen_gdn_recoverssm.get_gdn_replayssm_options from
+        # additional_config["replayssm_config"]. Not an AscendConfig
+        # field, so strip it before extra="forbid" validation.
+        "replayssm_config",
     }
     kwargs = {k: v for k, v in additional_config.items() if k not in _NON_USER_INPUT_KEYS}
     unknown_keys = sorted(set(kwargs) - AscendConfig.__dataclass_fields__.keys())

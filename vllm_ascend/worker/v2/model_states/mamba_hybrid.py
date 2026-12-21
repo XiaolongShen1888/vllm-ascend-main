@@ -51,6 +51,8 @@ from vllm.v1.worker.utils import AttentionGroup
 
 from vllm_ascend.ascend_config import get_ascend_config
 from vllm_ascend.attention.gdn_attn_builder import AscendGDNAttentionMetadataBuilder
+from vllm_ascend.attention.gdn_replayssm_state import gdn_replayssm_commit_spec
+from vllm_ascend.models.qwen_gdn_recoverssm import uses_gdn_periodic_replayssm
 from vllm_ascend.utils import model_uses_kimi_kda, model_uses_kpool_indexer
 from vllm_ascend.worker.v2.attn_utils import build_attn_metadata
 from vllm_ascend.worker.v2.input_batch import AscendInputBatch
@@ -143,6 +145,14 @@ class AscendMambaHybridModelState(MambaHybridModelState, AscendModelState):
             self._mamba_group_ids: list[int] = []
         self._layerwise_mamba_copy: _LayerwiseMambaCopyState | None = None
         self._layer_state_ranges: dict[str, tuple[int, int]] | None = None
+        # Periodic spec ReplaySSM commits cursors from postprocess_state; only
+        # circular-ring speculative mode needs it (standard decode advances
+        # cursors inside the decode kernel itself).
+        self._gdn_periodic_spec_replayssm_commit = (
+            uses_gdn_periodic_replayssm(self.vllm_config)
+            and (self.vllm_config.speculative_config is not None
+                 and self.vllm_config.speculative_config.num_speculative_tokens > 0)
+        )
         self._pending_bulk_copy: tuple[MambaSpecDecodeGPUContext, int, torch.Tensor] | None = None
 
     def initialize_kv_cache(self, kv_cache_config: KVCacheConfig, block_tables: BlockTables) -> None:
@@ -416,6 +426,34 @@ class AscendMambaHybridModelState(MambaHybridModelState, AscendModelState):
     def _uses_global_mamba_pcp(self) -> bool:
         model_config = self.vllm_config.model_config
         return model_uses_kpool_indexer(model_config) or model_uses_kimi_kda(model_config)
+
+    def postprocess_state(
+        self,
+        idx_mapping: torch.Tensor,
+        num_sampled: torch.Tensor | int,
+        num_computed_tokens: torch.Tensor | None = None,
+    ) -> None:
+        super().postprocess_state(idx_mapping, num_sampled, num_computed_tokens)
+        # Periodic spec ReplaySSM advances the shared circular-ring cursors
+        # after rejection sampling: upstream already scattered num_sampled
+        # (= accepted + bonus) into num_accepted_tokens_gpu, which the commit
+        # kernel consumes to roll back rejected draft entries in O(1). The
+        # commit runs once on the leader GDN layer and skips itself when the
+        # every-step RecoverSSM path owns the state.
+        if not getattr(self, "_gdn_periodic_spec_replayssm_commit", False):
+            return
+        if isinstance(num_sampled, int) or idx_mapping.shape[0] == 0:
+            return
+        for layer in get_layers_from_vllm_config(self.vllm_config, MambaBase).values():
+            if getattr(layer, "use_gdn_periodic_replayssm", False) and layer.num_spec > 0:
+                gdn_replayssm_commit_spec(
+                    layer,
+                    layer.kv_cache[1],
+                    idx_mapping,
+                    self.num_accepted_tokens_gpu.index_select(0, idx_mapping.clamp_min(0)),
+                    layer.num_spec + 1,
+                )
+                break
 
     def prepare_attn(
         self,

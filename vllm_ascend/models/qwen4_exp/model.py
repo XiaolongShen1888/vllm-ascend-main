@@ -17,7 +17,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from itertools import islice
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 import torch
 from typing_extensions import Self
@@ -108,6 +108,8 @@ upstream_model.Qwen4ExpPLELayer = _build_ascend_ple
 
 class AscendQwen4ExpModel(upstream_model.Qwen4ExpModel, EagleModelMixin):
     """Qwen4Exp backbone with Ascend graph and DFlash2 auxiliary outputs."""
+
+    supports_replayssm: ClassVar[Literal[True]] = True
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         parallel = vllm_config.parallel_config
@@ -336,6 +338,8 @@ upstream_model.Qwen4ExpModel = AscendQwen4ExpModel
 class AscendQwen4ExpForCausalLM(ExternalPLEWeightsMixin, upstream_model.Qwen4ExpForCausalLM, SupportsEagle3):
     """Qwen3.8-Flash-Next text model using Ascend platform operators."""
 
+    supports_replayssm: ClassVar[Literal[True]] = True
+
     pp_intermediate_tensors_are_full_tokens = True
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
@@ -400,6 +404,8 @@ class AscendQwen4ExpForConditionalGeneration(
     ExternalPLEWeightsMixin, _AscendVLPreprocessMixin, upstream_model.Qwen4ExpForConditionalGeneration
 ):
     """Qwen3.8-Flash-Next multimodal model using Ascend operators."""
+
+    supports_replayssm: ClassVar[Literal[True]] = True
 
     pp_intermediate_tensors_are_full_tokens = True
 
