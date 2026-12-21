@@ -37,6 +37,10 @@ def can_skip_qwen_cpu_length_sync(runner: Any) -> bool:
             AscendGDNHostMetadataBackend,
             AscendGDNHostMetadataBuilder,
         )
+        from vllm_ascend.attention.gdn_recoverssm_metadata import (
+            AscendGDNRecoverSSMAttentionBackend,
+            AscendGDNRecoverSSMMetadataBuilder,
+        )
         from vllm_ascend.models.qwen4_exp import qsa as ascend_qsa
         from vllm_ascend.models.qwen4_exp.model_state import AscendQwen4ExpModelState
         from vllm_ascend.models.qwen4_exp.qsa import (
@@ -89,6 +93,7 @@ def can_skip_qwen_cpu_length_sync(runner: Any) -> bool:
             QSAIndexerBackend: qsa_state_builders,
             ascend_qsa.AscendQSACompressedKeyBackend: qsa_state_builders,
             AscendGDNAttentionBackend: (AscendGDNAttentionMetadataBuilder,),
+            AscendGDNRecoverSSMAttentionBackend: (AscendGDNRecoverSSMMetadataBuilder,),
             AscendGDNHostMetadataBackend: (AscendGDNHostMetadataBuilder,),
             AscendGDNFusedAttentionBackend: (AscendGDNAttentionMetadataBuilder, AscendGDNHostMetadataBuilder),
             PleShortConvAttentionBackend: (PleShortConvAttentionMetadataBuilder,),

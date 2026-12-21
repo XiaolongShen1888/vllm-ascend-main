@@ -23,6 +23,7 @@ def fused_gdn_gating_kernel(
     NUM_BATCHES,
     beta,
     threshold,
+    OUTPUT_RAW_BETA: tl.constexpr,
     BLK_HEADS: tl.constexpr,
     BLK_BATCHES: tl.constexpr,
     ROW_ITER,
@@ -51,8 +52,10 @@ def fused_gdn_gating_kernel(
             blk_g = -tl.exp(blk_A_log.to(tl.float32)) * softplus_x
             tl.store(g + off, blk_g.to(g.dtype.element_ty), mask=mask)
 
-            # compute beta_output = sigmoid(b)
-            blk_beta_output = tl.sigmoid(blk_b.to(tl.float32))
+            if OUTPUT_RAW_BETA:
+                blk_beta_output = blk_b
+            else:
+                blk_beta_output = tl.sigmoid(blk_b.to(tl.float32))
             tl.store(beta_output + off, blk_beta_output.to(beta_output.dtype.element_ty), mask=mask)
 
 
@@ -63,6 +66,7 @@ def fused_gdn_gating_patch(
     dt_bias: torch.Tensor,
     beta: float = 1.0,
     threshold: float = 20.0,
+    output_raw_beta: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     batch, num_heads = a.shape
     seq_len = 1
@@ -92,6 +96,7 @@ def fused_gdn_gating_patch(
         batch,
         beta,
         threshold,
+        OUTPUT_RAW_BETA=output_raw_beta,
         BLK_HEADS=BLK_HEADS,
         BLK_BATCHES=BLK_BATCHES,
         ROW_ITER=ROW_ITER,

@@ -15,7 +15,7 @@
 """Ascend wrapper for Qwen3.8-Flash-Next MTP."""
 
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, ClassVar, Literal
 
 import regex as re
 import torch
@@ -262,6 +262,8 @@ upstream_mtp.Qwen4ExpMultiTokenPredictor = AscendQwen4ExpMultiTokenPredictor
 
 class AscendQwen4ExpMTP(upstream_mtp.Qwen4ExpMTP):
     """Qwen4Exp MTP model bound to the Ascend-patched decoder."""
+
+    supports_replayssm: ClassVar[Literal[True]] = True
 
     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
         cache_config = self.vllm_config.cache_config

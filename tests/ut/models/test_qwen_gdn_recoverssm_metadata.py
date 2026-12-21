@@ -22,6 +22,7 @@ from vllm_ascend.attention.gdn_recoverssm_metadata import (
     AscendGDNRecoverSSMMetadata,
     AscendGDNRecoverSSMMetadataBuilder,
 )
+from vllm_ascend.attention.recoverssm_metadata import recoverssm_spec_rows
 from vllm_ascend.models.glm5next.recoverssm_metadata import AscendKDARecoverSSMMetadataBuilder
 
 
@@ -33,6 +34,29 @@ def test_gdn_builder_uses_gdn_base_without_kda_inheritance():
         AscendGDNRecoverSSMMetadataBuilder._normalize_graph_padding
         is AscendKDARecoverSSMMetadataBuilder._normalize_graph_padding
     )
+
+
+@pytest.mark.parametrize(
+    ("is_prefilling", "starts", "draft_tokens", "expected_rows"),
+    [
+        ([True, True], [0, 2, 4], [-1, -1], []),
+        ([True, False], [0, 2, 3], [-1, -1], [1]),
+        ([True, False], [0, 2, 3], [3, -1], [0, 1]),
+    ],
+    ids=["pure_prefill", "active_decode", "draft_and_active_decode"],
+)
+def test_recoverssm_spec_rows_selects_only_replay_candidates(
+    is_prefilling, starts, draft_tokens, expected_rows
+):
+    drafts, rows = recoverssm_spec_rows(
+        torch.tensor(is_prefilling),
+        torch.tensor(starts, dtype=torch.int32),
+        torch.tensor(draft_tokens, dtype=torch.int32),
+        len(is_prefilling),
+    )
+
+    torch.testing.assert_close(drafts, torch.tensor([-1 if row not in expected_rows else 1 for row in range(len(is_prefilling))], dtype=torch.int32))
+    torch.testing.assert_close(rows, torch.tensor(expected_rows, dtype=torch.int64))
 
 
 def test_gdn_recoverssm_backend_identity():

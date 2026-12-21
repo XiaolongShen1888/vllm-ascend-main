@@ -14,6 +14,7 @@ from vllm.v1.attention.backends.gdn_attn import GDNAttentionMetadata
 from vllm_ascend.attention.gdn import (
     AscendGatedDeltaNetAttention,
     _get_fla_gdn_prefill_op,
+    _merge_mixed_core_attn_output,
     _pack_conv_weights,
     initialize_packed_conv_weight,
 )
@@ -47,6 +48,28 @@ def test_varlen_conv_disables_cuda_pdl_on_both_vllm_lanes(monkeypatch, release, 
 
     options = launch.call_args.kwargs
     assert {key: options[key] for key in ("launch_pdl", "PDL_SUPPORTED") if key in options} == {pdl_keyword: False}
+
+
+def test_mixed_core_attn_output_merge_writes_without_temporary_tensor():
+    core_attn_out = torch.zeros(6, 2, 2, dtype=torch.float32)
+    spec_token_indx = torch.tensor([0, 2, 4], dtype=torch.long)
+    non_spec_token_indx = torch.tensor([1, 3, 5], dtype=torch.long)
+    spec_output = torch.arange(12, dtype=torch.float32).reshape(1, 3, 2, 2)
+    non_spec_output = torch.arange(12, 24, dtype=torch.float32).reshape(1, 3, 2, 2)
+
+    _merge_mixed_core_attn_output(
+        core_attn_out,
+        6,
+        spec_token_indx,
+        non_spec_token_indx,
+        spec_output,
+        non_spec_output,
+    )
+
+    expected = torch.empty(6, 2, 2, dtype=torch.float32)
+    expected[spec_token_indx] = spec_output.squeeze(0)
+    expected[non_spec_token_indx] = non_spec_output.squeeze(0)
+    torch.testing.assert_close(core_attn_out, expected)
 
 
 @pytest.mark.parametrize("batch_kind", ["prefill", "mixed", "spec"])
@@ -514,6 +537,11 @@ def test_decode_forward_does_not_reconcat_qkv(speculative, adaptive, recover):
         assert state_indices.shape == (2,) and spec_query_len == layer.num_spec + 1
         torch.testing.assert_close(q, packed[:, :2].reshape(1, 4, 1, 2))
         torch.testing.assert_close(k, packed[:, 2:4].reshape(1, 4, 1, 2))
+        assert "out" in kwargs
+        if kwargs["out"] is not None:
+            assert kwargs["out"].shape == v.shape
+            kwargs["out"].copy_(v)
+            return kwargs["out"]
         return v.clone()
 
     # Reject the inherited concat helper for all real decode inputs.
